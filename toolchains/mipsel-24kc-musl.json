@@ -1,0 +1,12 @@
+{
+  "name": "mipsel-24kc-musl",
+  "status": "locked",
+  "target": "ramips/mt7621",
+  "architecture": "mipsel",
+  "libc": "musl",
+  "archive_root": "openwrt-toolchain-25.12.5-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64/toolchain-mipsel_24kc_gcc-14.3.0_musl",
+  "compiler_triplet": "mipsel-openwrt-linux-musl",
+  "compiler_prefix": "mipsel-openwrt-linux-musl-",
+  "sysroot": ".",
+  "source_lock": "openwrt-25.12.5-ramips-mt7621-toolchain"
+}

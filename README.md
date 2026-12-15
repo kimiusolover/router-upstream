@@ -20,10 +20,10 @@ is made by firmware composition after platform validation.
 ## Locked upstream inputs
 
 The normative v1 contract is [policies/locked-input-v1.md](policies/locked-input-v1.md).
-Each `sources/<name>.yaml` record is validated as YAML against
+Each `sources/<name>.json` record is validated as JSON against
 [`schemas/source-lock-v1.schema.json`](schemas/source-lock-v1.schema.json).
 
-A build consumer accepts only `status: locked` records, an exact local cache
+A build consumer accepts only `"status": "locked"` records, an exact local cache
 archive, and a matching SHA-256.  It must not download, select a mirror, or
 resolve a moving upstream ref during the build.  Source locks establish source
 identity and integrity only; they do not authorize a firmware image, device
@@ -38,7 +38,7 @@ in an ephemeral worktree using `git am --3way`.
 
 ```sh
 python3 sync/upstream-sync \
-  --record sources/component.yaml \
+  --record sources/component.json \
   --archive /secure-cache/component.tar.xz \
   --upstream-repo /secure-checkouts/component \
   --patch-dir patches/component \

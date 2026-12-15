@@ -6,7 +6,7 @@ Router OS が利用する上流プロジェクトのソースマップ、同期�
 
 ソースロックは入力の同一性と完全性を示すものであり、特定ボードとの互換性、ファームウェアイメージ、フラッシュ、RF 動作を許可するものではありません。
 
-ビルド消費側は、`status: locked`、不変リビジョン、ローカルキャッシュ、SHA-256 が一致する入力だけを受け入れ、ダウンロード・ミラー選択・移動参照の解決を行いません。詳細は [POLICY.ja.md](POLICY.ja.md) を参照してください。
+ビルド消費側は、`"status": "locked"`、不変リビジョン、ローカルキャッシュ、SHA-256 が一致する入力だけを受け入れ、ダウンロード・ミラー選択・移動参照の解決を行いません。詳細は [POLICY.ja.md](POLICY.ja.md) を参照してください。
 
 ## Upstream sync bot
 
@@ -21,7 +21,7 @@ Actions には載せず、開発機で明示的に実行します。
 
 ## MIPS クロスコンパイル層
 
-`toolchains/mipsel-24kc-musl.yaml` は、`ramips/mt7621` 向けの
+`toolchains/mipsel-24kc-musl.json` は、`ramips/mt7621` 向けの
 MIPS little-endian / musl クロスビルド境界です。これはホスト用バイナリを
 ターゲットに流用する機能ではありません。`cross/verify-toolchain` は、ロック済み
 ツールチェーン入力のローカル・キャッシュ、抽出済みの compiler、triplet、sysroot
@@ -31,7 +31,7 @@ MIPS little-endian / musl クロスビルド境界です。これはホスト用
 ロック完了後にだけ、明示的なコマンドを実行できます。
 
 ```sh
-cross/verify-toolchain --record toolchains/mipsel-24kc-musl.yaml \
+cross/verify-toolchain --record toolchains/mipsel-24kc-musl.json \
   --upstream-dir . --source-cache /path/to/cache \
   --execute -- make -C /path/to/router-packages build-hostapd
 ```
@@ -48,7 +48,7 @@ source lock として固定し、ABI と sysroot をレビューするまで、M
 
 ## AX23V ターゲットゲート
 
-AX23V は AX23 v1 の別名ではありません。`targets/ax23v-v1.yaml` は専用の
+AX23V は AX23 v1 の別名ではありません。`targets/ax23v-v1.json` は専用の
 cross-build ゲートで、初期状態は `pending-verification` です。AX23V で MIPS 層を
 使うには、機種固有の hardware evidence、kernel source lock、kernel release、config
 SHA-256、vermagic、platform target、ABI がすべて locked かつ一致しなければなりません。

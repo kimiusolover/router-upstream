@@ -33,10 +33,37 @@ def refuse(message: str) -> None:
     raise Refusal(message)
 
 
-def load_yaml(path: Path, label: str) -> dict:
+def _reject_duplicate_keys(pairs: list) -> dict:
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError(f"duplicate key: {key}")
+        value[key] = item
+    return value
+
+
+def load_record(path: Path, label: str) -> dict:
+    """Load a JSON record, accepting legacy YAML records for compatibility.
+
+    JSON records keep their native types (authorization flags must be real
+    booleans). Legacy YAML is read with BaseLoader, where every scalar is a
+    string, so only the authorization flags are normalized back to booleans;
+    a JSON string such as "true" is therefore still rejected downstream.
+    """
     try:
-        value = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-    except (OSError, yaml.YAMLError) as exc:
+        text = path.read_text(encoding="utf-8")
+        if path.suffix == ".json":
+            value = json.loads(text, object_pairs_hook=_reject_duplicate_keys)
+        elif path.suffix in {".yaml", ".yml"}:
+            value = yaml.load(text, Loader=yaml.BaseLoader)
+            if isinstance(value, dict):
+                for field in ("cross_build_authorized", "image_authorized",
+                              "flash_authorized", "rf_transmit_authorized"):
+                    if value.get(field) in {"true", "false"}:
+                        value[field] = value[field] == "true"
+        else:
+            refuse(f"{label} must be a .json record")
+    except (OSError, ValueError, yaml.YAMLError) as exc:
         refuse(f"cannot parse {label}: {exc}")
     if not isinstance(value, dict):
         refuse(f"{label} must be a mapping")
@@ -46,7 +73,7 @@ def load_yaml(path: Path, label: str) -> dict:
 def validate_toolchain(record: dict, path: Path) -> None:
     if set(record) != FIELDS:
         refuse("toolchain record has unknown or missing fields")
-    if not NAME_RE.fullmatch(record["name"]) or path.stem != record["name"]:
+    if not isinstance(record["name"], str) or not NAME_RE.fullmatch(record["name"]) or path.stem != record["name"]:
         refuse("toolchain name must match its filename")
     if record["status"] != "locked":
         refuse("cross toolchain must be status: locked")
@@ -68,18 +95,27 @@ def validate_toolchain(record: dict, path: Path) -> None:
 
 
 def verify_source_lock(upstream: Path, source_id: str, cache: Path) -> tuple[Path, str]:
-    source = load_yaml(upstream / "sources" / f"{source_id}.yaml", "source lock")
+    source = load_record(upstream / "sources" / f"{source_id}.json", "source lock")
     required = {"name", "status", "upstream", "source_type", "revision", "archive", "sha256", "license", "retrieved_at", "provenance"}
     if set(source) != required or source.get("name") != source_id or source.get("status") != "locked":
         refuse("toolchain source lock is absent or not locked")
-    if source.get("source_type") not in {"git", "archive"} or not str(source.get("upstream", "")).startswith("https://"):
+    if source.get("source_type") not in {"git", "archive"} or not isinstance(source.get("upstream"), str) or not source["upstream"].startswith("https://"):
         refuse("toolchain source lock is not a complete HTTPS source record")
     if not isinstance(source.get("revision"), str) or not source["revision"] or source["revision"] == "unset":
         refuse("toolchain source lock revision is not immutable")
+    if not isinstance(source.get("license"), str) or not source["license"]:
+        refuse("toolchain source lock license is invalid")
+    if not isinstance(source.get("retrieved_at"), str) or not source["retrieved_at"]:
+        refuse("toolchain source lock retrieved_at is invalid")
     provenance = source.get("provenance")
     if not isinstance(provenance, dict) or not {"archive_url", "retrieved_by", "retrieval_method", "evidence"} <= set(provenance):
         refuse("toolchain source lock provenance is incomplete")
-    if not str(provenance["archive_url"]).startswith("https://") or not provenance["retrieved_by"] or not provenance["evidence"]:
+    if not isinstance(provenance["archive_url"], str) or not provenance["archive_url"].startswith("https://"):
+        refuse("toolchain source lock provenance is invalid")
+    if not isinstance(provenance["retrieved_by"], str) or not provenance["retrieved_by"]:
+        refuse("toolchain source lock provenance is invalid")
+    evidence = provenance["evidence"]
+    if not isinstance(evidence, list) or not evidence or not all(isinstance(item, str) and item for item in evidence):
         refuse("toolchain source lock provenance is invalid")
     archive_name, digest = source["archive"], source["sha256"]
     if not isinstance(archive_name, str) or Path(archive_name).name != archive_name:
@@ -100,17 +136,17 @@ def validate_target(record: dict, path: Path, toolchain: dict, upstream: Path, c
         refuse("cross target record has unknown or missing fields")
     if record.get("name") != "ax23v-v1" or path.stem != "ax23v-v1":
         refuse("only the dedicated AX23V target record is accepted")
-    if record.get("status") != "locked" or record.get("cross_build_authorized") != "true":
+    if record.get("status") != "locked" or record.get("cross_build_authorized") is not True:
         refuse("AX23V cross target is not locked and authorized")
     if record.get("device_id") != "tplink-archer-ax23v-v1":
         refuse("AX23V device identity does not match")
-    if record.get("image_authorized") != "false" or record.get("flash_authorized") != "false" or record.get("rf_transmit_authorized") != "false":
+    if record.get("image_authorized") is not False or record.get("flash_authorized") is not False or record.get("rf_transmit_authorized") is not False:
         refuse("cross target records cannot authorize image, flash, or RF transmission")
     if record.get("toolchain") != toolchain["name"] or record.get("platform_target") != toolchain["target"]:
         refuse("AX23V target does not match the locked toolchain")
     if record.get("architecture") != toolchain["architecture"] or record.get("libc") != toolchain["libc"]:
         refuse("AX23V ABI does not match the locked toolchain")
-    if not SHA_RE.fullmatch(record.get("kernel_config_sha256", "")):
+    if not isinstance(record.get("kernel_config_sha256"), str) or not SHA_RE.fullmatch(record["kernel_config_sha256"]):
         refuse("AX23V kernel config SHA-256 is not locked")
     for field in ("kernel_source_lock", "kernel_release", "vermagic"):
         if not isinstance(record.get(field), str) or not record[field] or record[field] == "unset":
@@ -155,11 +191,11 @@ def main() -> int:
     parser.add_argument("command", nargs=argparse.REMAINDER, help="command following --execute --")
     args = parser.parse_args()
     try:
-        record = load_yaml(args.record, "toolchain record")
+        record = load_record(args.record, "toolchain record")
         validate_toolchain(record, args.record)
         archive, digest = verify_source_lock(args.upstream_dir, record["source_lock"], args.source_cache)
         if args.target_record is not None:
-            validate_target(load_yaml(args.target_record, "cross target record"), args.target_record,
+            validate_target(load_record(args.target_record, "cross target record"), args.target_record,
                             record, args.upstream_dir, args.source_cache)
         with tempfile.TemporaryDirectory(prefix="router-upstream-toolchain-") as temporary:
             extraction = Path(temporary)

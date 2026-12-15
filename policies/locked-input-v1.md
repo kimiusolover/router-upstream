@@ -4,7 +4,7 @@
 
 This specification defines the input boundary between upstream acquisition and
 router package or firmware builds.  A consumer may build only from a source
-record whose `status` is `locked` and from the exact archive named by that
+record whose `status` is `"locked"` and from the exact archive named by that
 record.  The contract is intentionally fail-closed: absent, ambiguous, or
 unverified data is not a lock.
 
@@ -14,7 +14,7 @@ or permission to flash a device.
 
 ## Record location and identity
 
-- A record is a UTF-8 YAML document at `sources/<name>.yaml`.
+- A record is a UTF-8 JSON document at `sources/<name>.json`.
 - `<name>` and `name` must be identical and match
   `^[a-z0-9][a-z0-9._+-]*$`.
 - A record represents one source artifact used by one component version.  A
@@ -64,9 +64,9 @@ recorded in the lock-change commit; automated promotion must reject it.
 
 A record is an accepted lock only when all of the following are true:
 
-1. It validates against `schemas/source-lock-v1.schema.json` after YAML is
+1. It validates against `schemas/source-lock-v1.schema.json` after JSON is
    parsed.
-2. `status` is exactly `locked`.
+2. `status` is exactly `"locked"`.
 3. `upstream` and `provenance.archive_url` use HTTPS.
 4. `archive` is a cache filename and the local cache contains that exact name.
 5. The SHA-256 of the local archive exactly equals `sha256`.

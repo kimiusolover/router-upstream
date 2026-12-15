@@ -34,10 +34,26 @@ def run(*args: str, cwd: Path | None = None) -> str:
     return result.stdout.strip()
 
 
+def _reject_duplicate_keys(pairs: list) -> dict:
+    data = {}
+    for key, item in pairs:
+        if key in data:
+            raise ValueError(f"duplicate key: {key}")
+        data[key] = item
+    return data
+
+
 def load_record(path: Path) -> dict:
+    """Load a JSON source lock, accepting legacy YAML records."""
     try:
-        data = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-    except (OSError, yaml.YAMLError) as exc:
+        text = path.read_text(encoding="utf-8")
+        if path.suffix == ".json":
+            data = json.loads(text, object_pairs_hook=_reject_duplicate_keys)
+        elif path.suffix in {".yaml", ".yml"}:
+            data = yaml.load(text, Loader=yaml.BaseLoader)
+        else:
+            refuse("record must be a .json record")
+    except (OSError, ValueError, yaml.YAMLError) as exc:
         refuse(f"cannot parse record: {exc}")
     if not isinstance(data, dict):
         refuse("record must be a mapping")
@@ -54,6 +70,9 @@ def validate(record: dict, path: Path, archive: Path) -> None:
         refuse("record name must match its filename")
     if record["status"] != "locked":
         refuse("candidate source must be status: locked")
+    for field in ("license", "retrieved_at"):
+        if not isinstance(record[field], str) or not record[field]:
+            refuse(f"{field} must be a non-empty string")
     if record["source_type"] not in {"git", "archive"}:
         refuse("source_type must be git or archive")
     if not isinstance(record["upstream"], str) or not record["upstream"].startswith("https://"):
@@ -82,7 +101,7 @@ def validate(record: dict, path: Path, archive: Path) -> None:
             refuse(f"provenance.{field} is required")
     if not isinstance(prov["archive_url"], str) or not prov["archive_url"].startswith("https://"):
         refuse("provenance.archive_url must use HTTPS")
-    if prov["retrieval_method"] not in {"manual", "automation"} or not prov["retrieved_by"]:
+    if prov["retrieval_method"] not in {"manual", "automation"} or not isinstance(prov["retrieved_by"], str) or not prov["retrieved_by"]:
         refuse("invalid retrieval provenance")
     if not isinstance(prov["evidence"], list) or not prov["evidence"] or not all(isinstance(x, str) and x for x in prov["evidence"]):
         refuse("non-empty provenance evidence is required")
